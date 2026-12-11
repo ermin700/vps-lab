@@ -1,0 +1,7 @@
+[Unit]
+Description=vps-lab failure alert for %i
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/vps-lab/app.env
+ExecStart=/opt/vps-lab/bin/alert.sh %i

@@ -1,0 +1,13 @@
+{
+  "name": "vps-lab-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Practice app: Playwright collector (Node) + SQLite processor (Python)",
+  "scripts": {
+    "collect": "node collector/collect.js",
+    "test": "bash tests/smoke.sh"
+  },
+  "dependencies": {
+    "playwright": "^1.49.0"
+  }
+}

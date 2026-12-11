@@ -1,0 +1,28 @@
+# Manual rollback: Actions tab > rollback > Run workflow. Works from the GitHub Mobile app too.
+name: rollback
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "Release folder to go back to (leave empty = previous release)"
+        required: false
+        default: ""
+
+jobs:
+  rollback:
+    runs-on: ubuntu-24.04
+    environment: production
+    steps:
+      - name: Set up SSH
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          echo "${{ secrets.VPS_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+      - name: Roll back
+        env:
+          RELEASE: ${{ inputs.release }}
+        run: |
+          case "$RELEASE" in *[!0-9-]*) echo "release must look like 20261211-031500"; exit 1;; esac
+          ssh deploy@${{ secrets.VPS_HOST }} "sudo /opt/vps-lab/bin/rollback.sh $RELEASE"

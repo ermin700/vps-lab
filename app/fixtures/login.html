@@ -1,0 +1,21 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Test Filings Portal - Sign in (synthetic)</title></head>
+<body><h1>Filings Portal - Sign in (test site)</h1>
+<!-- Fake login for practice. Test credentials: testuser / testpass. -->
+<form id="login">
+  <label>User <input id="user" name="user" autocomplete="username"></label>
+  <label>Password <input id="pass" name="pass" type="password" autocomplete="current-password"></label>
+  <!-- A real site may show a CAPTCHA here; a human solves it during refresh-session. -->
+  <button type="submit">Sign in</button>
+</form>
+<p id="error" hidden>Wrong user or password.</p>
+<script>
+document.getElementById('login').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const ok = document.getElementById('user').value === 'testuser' &&
+             document.getElementById('pass').value === 'testpass';
+  if (!ok) { document.getElementById('error').hidden = false; return; }
+  // Session cookie valid for 1 day - stands in for a real site's session.
+  document.cookie = 'lab_session=ok-' + Date.now() + '; max-age=86400; path=/; SameSite=Lax';
+  location.href = '/filings.html';
+});
+</script></body></html>

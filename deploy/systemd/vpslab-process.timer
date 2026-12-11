@@ -1,0 +1,9 @@
+[Unit]
+Description=Run the vps-lab processor every 15 minutes (5 min after the collector)
+
+[Timer]
+OnCalendar=*:5/15
+Persistent=true
+
+[Install]
+WantedBy=timers.target

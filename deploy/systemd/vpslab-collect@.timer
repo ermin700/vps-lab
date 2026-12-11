@@ -1,0 +1,12 @@
+# Template timer: enable one per source, e.g.  systemctl enable --now vpslab-collect@permits.timer
+[Unit]
+Description=Run the vps-lab collector for %i every 15 minutes
+
+[Timer]
+OnCalendar=*:0/15
+Persistent=true
+# Spread sources out a little so they don't all start Chromium at the same second
+RandomizedDelaySec=90
+
+[Install]
+WantedBy=timers.target

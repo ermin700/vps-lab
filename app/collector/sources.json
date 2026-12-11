@@ -1,0 +1,6 @@
+{
+  "_comment": "One entry per data source. Paths are relative to BASE_URL. needsLogin=true means the collector uses the saved session file.",
+  "permits": { "path": "/permits.html", "needsLogin": false },
+  "dockets": { "path": "/dockets.html", "needsLogin": false },
+  "filings": { "path": "/filings.html", "needsLogin": true }
+}

@@ -1,0 +1,17 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Test Filings Portal (synthetic)</title></head>
+<body><h1>Recent Filings (test data, login required)</h1>
+<div id="content"></div>
+<script>
+const loggedIn = document.cookie.split('; ').some(c => c.startsWith('lab_session=ok-'));
+const content = document.getElementById('content');
+if (!loggedIn) {
+  content.innerHTML = '<p id="login-required">Your session has expired. Please <a href="/login.html">sign in</a>.</p>';
+} else {
+  content.innerHTML = `
+  <ul id="records">
+    <li class="record" data-id="FIL-9001"><span class="title">Annual report - Example LLC</span> <span class="date">2026-12-07</span></li>
+    <li class="record" data-id="FIL-9002"><span class="title">Articles of amendment - Sample Holdings</span> <span class="date">2026-12-08</span></li>
+    <li class="record" data-id="FIL-9003"><span class="title">UCC-1 financing statement - Demo Partners</span> <span class="date">2026-12-09</span></li>
+  </ul>`;
+}
+</script></body></html>

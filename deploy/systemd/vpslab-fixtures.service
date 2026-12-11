@@ -1,0 +1,17 @@
+# LAB ONLY: serves the synthetic test websites on 127.0.0.1:8765 (not reachable from outside).
+# The client's real server would not have this - collectors would point at the real sources.
+[Unit]
+Description=vps-lab synthetic fixture websites (lab only)
+
+[Service]
+User=vpslab
+Group=vpslab
+ExecStart=/usr/bin/python3 -m http.server 8765 --bind 127.0.0.1 --directory /opt/vps-lab/current/app/fixtures
+Restart=on-failure
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

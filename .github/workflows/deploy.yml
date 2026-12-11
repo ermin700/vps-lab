@@ -1,0 +1,47 @@
+# Test on every push. Deploy to the VPS only after the test passes AND someone approves.
+# The approval gate is the "production" environment (Settings > Environments > Required reviewers).
+name: test-and-deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency: deploy-production   # never two deploys at once
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      - name: Smoke test (synthetic fixtures only)
+        run: bash tests/smoke.sh
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-24.04
+    environment: production          # <-- pauses here until a reviewer approves
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up SSH
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          echo "${{ secrets.VPS_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+      - name: Upload release
+        run: |
+          rsync -az --delete --exclude .git --exclude node_modules \
+            ./ deploy@${{ secrets.VPS_HOST }}:/opt/vps-lab/incoming/${{ github.sha }}/
+      - name: Install release on the server (runs the smoke test there too)
+        run: ssh deploy@${{ secrets.VPS_HOST }} "sudo /opt/vps-lab/bin/deploy.sh /opt/vps-lab/incoming/${{ github.sha }}"

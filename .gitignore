@@ -1,0 +1,5 @@
+node_modules/
+app/data/
+*.db
+*.db.gz
+storage-state.json

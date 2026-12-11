@@ -1,0 +1,2 @@
+# /etc/sudoers.d/vpslab-deploy - the deploy user may run ONLY these commands as root
+deploy ALL=(root) NOPASSWD: /opt/vps-lab/bin/deploy.sh, /opt/vps-lab/bin/rollback.sh, /opt/vps-lab/bin/install-session.sh

@@ -1,0 +1,21 @@
+# Template unit: one instance per source. vpslab-collect@permits.service, @dockets, @filings...
+# %i = the source name, passed to the collector.
+[Unit]
+Description=vps-lab collector for source %i (Playwright, Node.js)
+Wants=network-online.target
+After=network-online.target vpslab-fixtures.service
+OnFailure=vpslab-alert@collect-%i.service
+
+[Service]
+Type=oneshot
+User=vpslab
+Group=vpslab
+EnvironmentFile=/etc/vps-lab/app.env
+WorkingDirectory=/opt/vps-lab/current/app
+ExecStart=/usr/bin/node collector/collect.js %i
+TimeoutStartSec=5min
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/vps-lab
