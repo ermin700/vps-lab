@@ -15,6 +15,10 @@ You type every command. Run it in the **Pluralsight Google Cloud sandbox** (4-ho
 | `[cloudshell]` | GCP Cloud Shell in the sandbox console |
 | `[vm]` | the Ubuntu 24.04 VM |
 
+**The VM's address:** `[mac]` commands use `$IP`.
+- Set it once in **every new Mac terminal**: `IP=203.0.113.10`, with your VM's address. Part 1 shows how to find it.
+- Don't type a placeholder like `<IP>` literally. zsh reads `<IP>` as "take input from a file named IP" and fails with `no such file or directory: IP`.
+
 | Part | What you practice | Time |
 |---|---|---|
 | 0 | GitHub repo as **ermin700** (not your work account) | 10 min |
@@ -105,9 +109,11 @@ Your global git identity is your **work** email. For this repo, use **ermin700**
 [mac] cat ~/.ssh/id_ed25519.pub
 [cloudshell] gcloud compute instances add-metadata vps-lab --zone=us-central1-a \
                --metadata=ssh-keys="ermin:PASTE-PUBLIC-KEY-LINE"
+#            replace PASTE-PUBLIC-KEY-LINE with the whole line "cat" printed (ssh-ed25519 AAAA... you@mac), keep the quotes
 [cloudshell] gcloud compute instances describe vps-lab --zone=us-central1-a \
                --format="get(networkInterfaces[0].accessConfigs[0].natIP)"
-[mac] ssh ermin@<PUBLIC-IP>
+[mac] IP=203.0.113.10                            # the address printed above; set it again in every new Mac terminal
+[mac] ssh ermin@$IP
 ```
 
 If SSH from the Mac is refused, the sandbox probably has OS Login enabled. Use `[cloudshell] gcloud compute ssh vps-lab --zone=us-central1-a` for Parts 2–5 and 7. Parts 6 and 8 need key login from your Mac.
@@ -139,7 +145,7 @@ PermitRootLogin no
 MaxAuthTries 3
 EOF
 [vm] sudo sshd -t && sudo systemctl reload ssh
-[mac] ssh ermin@<IP>                             # in a NEW terminal; must still work
+[mac] ssh ermin@$IP                             # in a NEW terminal; must still work
 ```
 
 **Firewall, fail2ban, automatic security updates:**
@@ -170,6 +176,7 @@ EOF
 ```bash
 [vm] sudo useradd --system --home-dir /var/lib/vps-lab --shell /usr/sbin/nologin vpslab   # runs the app
 [vm] sudo useradd --create-home --shell /bin/bash deploy                                   # GitHub Actions logs in as this
+[vm] getent passwd vpslab deploy                 # must print TWO lines. If vpslab is missing, stop and fix it now
 
 [vm] sudo mkdir -p /opt/vps-lab/{bin,releases,incoming,ms-playwright} /var/lib/vps-lab /var/backups/vps-lab /etc/vps-lab
 [vm] sudo chown vpslab:vpslab /var/lib/vps-lab /var/backups/vps-lab
@@ -181,13 +188,22 @@ EOF
 
 [vm] sudo install -o root -g root   -m 755 deploy/scripts/*.sh /opt/vps-lab/bin/
 [vm] sudo install -o root -g vpslab -m 640 deploy/app.env.example /etc/vps-lab/app.env
-[vm] sudo nano /etc/vps-lab/app.env              # set NTFY_TOPIC to something unguessable, e.g. vpslab-ermin-7f3k9
+[vm] sudo nano /etc/vps-lab/app.env              # fill in the NTFY_TOPIC= line, e.g. NTFY_TOPIC=vpslab-ermin-7f3k9; keep every other line
+[vm] sudo ls -l /etc/vps-lab/app.env             # -rw-r----- root vpslab
+[vm] sudo grep '^[A-Z]' /etc/vps-lab/app.env     # 8 settings (DATA_DIR ... RCLONE_REMOTE), NTFY_TOPIC filled in
 [vm] sudo install -o root -g root   -m 440 deploy/sudoers-deploy /etc/sudoers.d/vpslab-deploy
 [vm] sudo visudo -cf /etc/sudoers.d/vpslab-deploy    # "parsed OK"
 
 [vm] sudo install -o root -g root -m 644 deploy/systemd/* /etc/systemd/system/
 [vm] sudo systemctl daemon-reload
 ```
+
+> ⚠️ **Read the output of every line in this block.** On the first lab run, the `vpslab` user was never created and nothing stopped the run:
+> - Every later line that names `vpslab` failed: `chown: invalid user` and `install: invalid group`.
+> - The data folders stayed `root:root`.
+> - `nano` then created a **new** `app.env` that held only the topic text, with no `NTFY_TOPIC=` and none of the other settings.
+>
+> The first hard failure came in Part 5: `sudo: unknown user vpslab`. The two checks above catch this here. To fix it, see Troubleshooting.
 
 On your phone, install the **ntfy** app and subscribe to your topic.
 
@@ -210,6 +226,16 @@ On your phone, install the **ntfy** app and subscribe to your topic.
 
 deploy.sh copies the release, runs `npm ci`, downloads Chromium, then runs the **smoke test as vpslab**. The smoke test checks that a missing session exits 3, does a test login, collects all 3 sources twice, confirms nothing is duplicated, and runs an integrity check. Only then does it switch `current`. It should end with `DEPLOY OK`.
 
+**Don't go on until you see `DEPLOY OK`.** The fixtures service and every timer run as `vpslab` from `/opt/vps-lab/current`, so they fail until a deploy has succeeded.
+
+A failed deploy changes nothing that's live:
+- It keeps the `incoming/` folder.
+- Chromium stays downloaded in `/opt/vps-lab/ms-playwright`.
+
+So you can fix the cause and run the same command again, and the second run is quick.
+
+A successful deploy **deletes** its `incoming/` folder, because the code now lives in `releases/`. Running the same command again then says `no app/ folder`. To deploy again, clone a fresh folder, as Part 7d does.
+
 ```bash
 [vm] sudo systemctl enable --now vpslab-fixtures.service          # LAB ONLY: fake sites on 127.0.0.1:8765
 [vm] curl -s http://127.0.0.1:8765/permits.html | head -3
@@ -220,7 +246,7 @@ deploy.sh copies the release, runs `npm ci`, downloads Chromium, then runs the *
 
 [vm] sudo systemctl enable --now vpslab-collect@permits.timer vpslab-collect@dockets.timer \
        vpslab-collect@filings.timer vpslab-process.timer vpslab-backup.timer
-[vm] systemctl list-timers 'vpslab-*'
+[vm] systemctl list-timers 'vpslab-*'             # 5 timers, each with a NEXT time. "0 timers listed" = the enable line didn't run
 [vm] sudo -u vpslab sqlite3 /var/lib/vps-lab/app.db "select source, count(*) from records group by source;"
 ```
 
@@ -239,7 +265,7 @@ This is exactly what Chris asked about. A source needs a login and sometimes a C
 ### 6a. See the alert first
 ```bash
 [vm] sudo systemctl start vpslab-collect@filings.service          # fails: no session yet
-[vm] journalctl -u vpslab-collect@filings -n 3 --no-pager           # "SESSION EXPIRED ... Run refresh-session"
+[vm] journalctl -u vpslab-collect@filings -n 6 --no-pager           # look for "collector: SESSION EXPIRED ... Run refresh-session" (5 systemd lines follow it)
 [vm] journalctl -t vpslab-alert -n 3 --no-pager                     # "Login session expired" (and check your phone)
 ```
 
@@ -250,22 +276,49 @@ This is exactly what Chris asked about. A source needs a login and sometimes a C
 ```
 
 ### 6c. Refresh the session from your Mac
-The fake login site only listens on the VM's `127.0.0.1`. An **SSH tunnel** brings it to your Mac without opening any port to the internet:
+The fake login site only listens on the VM's `127.0.0.1`. An **SSH tunnel** brings it to your Mac without opening any port to the internet. This step uses **two Mac terminals**.
+
+**Terminal 1: the tunnel.** Start it and leave it running:
 
 ```bash
-[mac] ssh -N -L 8765:127.0.0.1:8765 ermin@<IP>        # leave this running in its own terminal
-[mac] cd ~/Projects/vps-lab/app
-[mac] LOGIN_URL=http://127.0.0.1:8765/login.html node collector/refresh-session.js
-#     A real Chrome window opens. Sign in with  testuser / testpass.
-#     On a real site, this is where the owner solves any CAPTCHA.
-#     When the filings list appears, the window closes and storage-state.json is saved.
+[mac] ssh -N -L 8765:127.0.0.1:8765 ermin@$IP
+```
 
-[mac] scp storage-state.json ermin@<IP>:/tmp/storage-state.json
+- **It prints nothing while it works**, so the terminal looks frozen. That means it's connected.
+- If it fails, it prints an error and returns to the prompt.
+- If you stop it with Ctrl+C or close the tab, the next step fails with `ERR_CONNECTION_REFUSED`.
+
+**Terminal 2: the login.** Open a new tab with ⌘T:
+
+```bash
+[mac] cd ~/Projects/vps-lab/app
+[mac] curl -s http://127.0.0.1:8765/login.html | head -2     # "Filings Portal - Sign in" = the tunnel works
+[mac] LOGIN_URL=http://127.0.0.1:8765/login.html node collector/refresh-session.js
+#     A Chrome window opens with a "Chrome is being controlled by automated test software" bar.
+#     Sign in in THAT window with testuser / testpass. Signing in in your own Chrome saves nothing.
+#     On a real site, this is where the owner solves any CAPTCHA.
+#     You have 5 minutes. When the filings list appears, the window closes.
+#     Wait for "Saved session to storage-state.json". If that line never appears, there's no file: run it again.
+
+[mac] scp storage-state.json ermin@$IP:/tmp/storage-state.json
 [mac] rm storage-state.json                          # don't leave sessions lying around
+```
+
+Now stop the tunnel in terminal 1 with Ctrl+C. You don't need it any more.
+
+**On the VM.** The next commands run on the server. On the Mac they fail with `command not found`.
+
+```bash
+[mac] ssh ermin@$IP
 [vm]  sudo /opt/vps-lab/bin/install-session.sh /tmp/storage-state.json
 [vm]  sudo ls -l /var/lib/vps-lab/session/           # -rw------- vpslab vpslab
-[vm]  sudo systemctl start vpslab-collect@filings.service && journalctl -u vpslab-collect@filings -n 2 --no-pager
+[vm]  sudo systemctl start vpslab-collect@filings.service && journalctl -u vpslab-collect@filings -n 4 --no-pager
+#     look for "collector[filings]: wrote 3 records" (3 systemd lines follow it)
 ```
+
+> **One terminal instead of two:** `ssh -f -N -L 8765:127.0.0.1:8765 ermin@$IP` runs the tunnel in the background.
+> - Start it **once**. Every run adds another background tunnel.
+> - Close it afterwards with `pkill -f 'ssh -f -N -L 8765'`, which also closes any extra copies.
 
 Why the tunnel works: the cookie is saved for `127.0.0.1:8765`, and the server's collectors use that same address. For a real source the owner skips the tunnel, because both the owner's browser and the server reach the real site directly.
 
@@ -325,6 +378,8 @@ EOF
 [vm] sudo /opt/vps-lab/bin/deploy.sh /opt/vps-lab/incoming/second
 [vm] sudo /opt/vps-lab/bin/rollback.sh --list && sudo /opt/vps-lab/bin/rollback.sh && sudo /opt/vps-lab/bin/rollback.sh --list
 [vm] cat /var/log/vps-lab-deploys.log
+#    The very first entry says "previous: /opt/vps-lab/current" instead of "none".
+#    It's only a log quirk (readlink -f prints the path even when the link doesn't exist yet). Rollback doesn't read this log.
 ```
 
 ---
@@ -333,11 +388,13 @@ EOF
 
 ```bash
 [mac] ssh-keygen -t ed25519 -f ~/.ssh/vpslab_deploy -N "" -C "github-actions-vpslab"
-[vm]  sudo -u deploy mkdir -p -m 700 /home/deploy/.ssh
-[vm]  echo "PASTE ~/.ssh/vpslab_deploy.pub" | sudo -u deploy tee /home/deploy/.ssh/authorized_keys
-[vm]  sudo chmod 600 /home/deploy/.ssh/authorized_keys
-[mac] ssh -i ~/.ssh/vpslab_deploy deploy@<IP> "sudo -l"   # only deploy.sh, rollback.sh, install-session.sh
+[mac] cat ~/.ssh/vpslab_deploy.pub | ssh ermin@$IP \
+        "sudo -u deploy mkdir -p -m 700 /home/deploy/.ssh && sudo -u deploy tee /home/deploy/.ssh/authorized_keys && sudo chmod 600 /home/deploy/.ssh/authorized_keys"
+#     prints the key back: one line, "ssh-ed25519 AAAA... github-actions-vpslab"
+[mac] ssh -i ~/.ssh/vpslab_deploy deploy@$IP "sudo -l"   # only deploy.sh, rollback.sh, install-session.sh
 ```
+
+The pipe carries the **public** key to the VM over your normal `ermin` login, so there's no copy-and-paste step to get wrong. The private key stays on your Mac until you add it as a GitHub secret below.
 
 In **github.com/ermin700/vps-lab**, go to Settings → Secrets and variables → Actions and add:
 
@@ -345,7 +402,7 @@ In **github.com/ermin700/vps-lab**, go to Settings → Secrets and variables →
 |---|---|
 | `VPS_HOST` | VM public IP |
 | `VPS_SSH_KEY` | `cat ~/.ssh/vpslab_deploy` (the whole private key) |
-| `VPS_KNOWN_HOSTS` | `ssh-keyscan -t ed25519 <IP>` |
+| `VPS_KNOWN_HOSTS` | `ssh-keyscan -t ed25519 $IP` |
 
 Then go to Settings → Environments → `production` → **Required reviewers** → ermin700.
 
@@ -364,11 +421,20 @@ In the Actions tab, **test** runs, then **deploy** waits for your approval. Appr
 | Symptom | Check |
 |---|---|
 | `systemd-detect-virt` says docker/lxc | Wrong machine. Use the GCP sandbox VM (Part 1) |
+| Deploy smoke test: `sudo: unknown user vpslab` (plus `error initializing audit plugin sudoers_audit`, which is the same error) | The `vpslab` user was never created, so the Part 4 lines that use it failed too. Run the `useradd ... vpslab` line from Part 4, then redo `sudo chown vpslab:vpslab /var/lib/vps-lab /var/backups/vps-lab` and `sudo chmod 750` on both. Check `app.env` (next row), then run the same deploy command again |
+| `app.env` holds only your topic, or shows `-rw-r--r-- root root` | `install -g vpslab` failed, so `nano` created a new file. Reinstall it: `sudo install -o root -g vpslab -m 640 deploy/app.env.example /etc/vps-lab/app.env`. Run that from `/opt/vps-lab/incoming/first` before a successful deploy, or from `/opt/vps-lab/current` after one. Then fill in `NTFY_TOPIC=` again |
+| `vpslab-fixtures` failed: `status=217/USER`, or `/opt/vps-lab/current` is missing | 217/USER means the `vpslab` user is missing (see above). If `current` is missing, no deploy has succeeded yet. Fix that, then `sudo systemctl reset-failed vpslab-fixtures && sudo systemctl restart vpslab-fixtures` |
+| Deploy: `no app/ folder in /opt/vps-lab/incoming/first` | That folder was already deployed, and a successful deploy deletes it. `ls -l /opt/vps-lab/current` shows the live release. To deploy again, clone a fresh folder: `sudo -u deploy git clone https://github.com/ermin700/vps-lab.git /opt/vps-lab/incoming/<new-name>` |
+| `systemctl list-timers 'vpslab-*'` says `0 timers listed` | The timers were never enabled. Run the `systemctl enable --now ... .timer` line from Part 5 |
 | `Executable doesn't exist` (Chromium) | `PLAYWRIGHT_BROWSERS_PATH=/opt/vps-lab/ms-playwright` in app.env; redeploy |
 | Collector crashes with missing libraries | `sudo npx -y playwright@1.66.0 install-deps chromium` |
 | filings always exit 3 | Session missing or expired. Redo 6c. Check the tunnel was running and you used `127.0.0.1`, not `localhost` |
-| refresh-session times out | It waits for the logged-in page (`#records`); finish signing in within 5 minutes |
-| Actions: `Permission denied (publickey)` | Check the `VPS_SSH_KEY` secret and `/home/deploy/.ssh/authorized_keys` (600, owned by deploy) |
+| `ssh -N -L 8765:...` shows no output and seems stuck | That's normal: it's connected. Leave it running and use a second terminal |
+| refresh-session: `ERR_CONNECTION_REFUSED at http://127.0.0.1:8765/login.html` | The tunnel isn't running: it was stopped, or its tab was closed. Start it again (6c, terminal 1). Check with `curl -s http://127.0.0.1:8765/login.html` or `lsof -nP -iTCP:8765 -sTCP:LISTEN` |
+| refresh-session times out, or `scp: stat local "storage-state.json": No such file or directory` | refresh-session ended without saving. Either 5 minutes passed, the window was closed, or you signed in in your own Chrome. It waits for the logged-in page (`#records`). Run it again, sign in in the window it opens, and wait for `Saved session to storage-state.json` before you run `scp` |
+| `sudo: /opt/vps-lab/bin/install-session.sh: command not found`, or `/var/lib/vps-lab/session/: No such file or directory` | You ran a `[vm]` command on your Mac. Run `ssh ermin@$IP` first, then run it on the VM |
+| `zsh: no such file or directory: IP` | A placeholder like `<IP>` was typed literally. Set `IP=<your VM address>` in this terminal and use `$IP` |
+| `deploy@...: Permission denied (publickey)`, in the Part 8 test or in Actions | Run `sudo cat /home/deploy/.ssh/authorized_keys` on the VM. It must show your `ssh-ed25519 ... github-actions-vpslab` line. If it shows placeholder text such as `PASTE ...`, run the Part 8 one-liner again. The file must be 600 and owned by deploy. For Actions, also check the `VPS_SSH_KEY` secret |
 | Pushed as the wrong account | `gh auth status`, `gh auth switch --user ermin700`, `git log --format='%ae'` |
 
 ## Cleanup
